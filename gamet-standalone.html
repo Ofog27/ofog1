@@ -404,13 +404,16 @@ function deriveTurbZonal(results){
 async function fetchModel(model, lat, lon){
   // Windy parameters: surface + niveles de presión
   const levels=["surface",...OM_LEVELS.filter(l=>l.hpa<=950).map(l=>`${l.hpa}h`)];
-  const params=["temp","wind_u","wind_v","rh","pressure","gh","lclouds","mclouds","hclouds","prate","visibility","gust"];
-  const body={lat,lon,model:model==="ecmwf_ifs025"?"ecmwf":"gfs",parameters:params,levels,key:WINDY_API_KEY};
+  // Nombres válidos según Windy point-forecast v2. ECMWF no está disponible aquí: se usa ICON como segundo modelo.
+  // ICON no admite "gh" (altura geopotencial): sin ella el isocero queda en null para ese modelo.
+  const wModel=model==="ecmwf_ifs025"?"icon":"gfs";
+  const params=["temp","wind","windGust","rh","pressure","lclouds","mclouds","hclouds","precip",...(wModel==="gfs"?["gh"]:[])];
+  const body={lat,lon,model:wModel,parameters:params,levels,key:WINDY_API_KEY};
   const r=await fetch(WINDY_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(!r.ok) throw new Error(`Windy ${model} HTTP ${r.status}`);
   const data=await r.json();
   // Transformar a formato compatible con Open-Meteo (objeto hourly con arrays por parámetro)
-  const hourly={time:data.ts.map(ts=>new Date(ts*1000).toISOString().slice(0,-5))};
+  const hourly={time:data.ts.map(ts=>new Date(ts).toISOString().slice(0,-5))}; // Windy entrega ts en milisegundos
   // Surface
   hourly.pressure_msl=data["pressure-surface"];
   hourly.surface_pressure=data["pressure-surface"];
@@ -418,17 +421,17 @@ async function fetchModel(model, lat, lon){
   hourly.wind_speed_10m=u_sfc.map((u,i)=>Math.hypot(u,v_sfc[i])*1.94384); // m/s -> kt
   hourly.wind_direction_10m=u_sfc.map((u,i)=>toDir(u,v_sfc[i]));
   hourly.wind_gusts_10m=(data["gust-surface"]||[]).map(g=>g*1.94384); // m/s -> kt
-  hourly.visibility=data["visibility-surface"]||[];
+  hourly.visibility=[]; // Windy no provee visibilidad
   hourly.cloud_cover_low=data["lclouds-surface"]||[];
   hourly.cloud_cover_mid=data["mclouds-surface"]||[];
-  hourly.precipitation=(data["prate-surface"]||[]).map(p=>p*3600); // mm/s -> mm/h
+  hourly.precipitation=(data["past3hprecip-surface"]||[]).map(p=>p*1000/3); // m por 3 h -> mm/h
   hourly.snowfall=[]; // Windy no provee snowfall directo; dejar vacío
   hourly.weather_code=[]; // Windy no provee WMO weather code; wxPhenom caerá a ""
   // Niveles de presión
   for(const lv of OM_LEVELS){
     const key=`${lv.hpa}h`;
     if(!data[`temp-${key}`]) continue;
-    hourly[`temperature_${lv.hpa}hPa`]=data[`temp-${key}`];
+    hourly[`temperature_${lv.hpa}hPa`]=(data[`temp-${key}`]||[]).map(k=>k-273.15); // K -> °C
     const u=data[`wind_u-${key}`],v=data[`wind_v-${key}`];
     if(u&&v){
       hourly[`wind_speed_${lv.hpa}hPa`]=u.map((uu,i)=>Math.hypot(uu,v[i])*1.94384);
@@ -439,7 +442,8 @@ async function fetchModel(model, lat, lon){
   // Freezing level: interpolar T vs gh para encontrar isocero. Usar 925/850/700h.
   const n=data.ts.length;
   hourly.freezing_level_height=new Array(n).fill(null).map((_,i)=>{
-    const t9=(data["temp-925h"]||[])[i], t8=(data["temp-850h"]||[])[i], t7=(data["temp-700h"]||[])[i];
+    const C=k=>k==null?null:k-273.15; // Windy entrega temperatura en K
+    const t9=C((data["temp-925h"]||[])[i]), t8=C((data["temp-850h"]||[])[i]), t7=C((data["temp-700h"]||[])[i]);
     const g9=(data["gh-925h"]||[])[i], g8=(data["gh-850h"]||[])[i], g7=(data["gh-700h"]||[])[i];
     // Buscar cruce con 0°C entre niveles adyacentes
     if(t9!=null&&t8!=null&&g9!=null&&g8!=null&&t9>0&&t8<=0) return g9-(t9/(t9-t8))*(g9-g8);
