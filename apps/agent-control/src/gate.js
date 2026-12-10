@@ -2,9 +2,12 @@ import { AuditLog } from './audit.js';
 import { ReviewQueue } from './review.js';
 import { withRetry } from './retry.js';
 
+const DECISIONS = ['approved', 'rejected'];
+
 /**
  * Punto único por el que pasan las acciones de los agentes:
  * política → (revisión humana) → ejecución con reintentos → auditoría.
+ * `persist` se invoca después de cada cambio de estado.
  */
 export class AgentGate {
   constructor({
@@ -13,13 +16,18 @@ export class AgentGate {
     audit = new AuditLog(),
     queue = new ReviewQueue(),
     retryOptions = {},
+    persist = () => {},
   }) {
     this.executors = executors;
     this.policy = policy;
     this.audit = audit;
     this.queue = queue;
     this.retryOptions = retryOptions;
-    this.pending = new Map();
+    this.persist = persist;
+  }
+
+  snapshot() {
+    return { audit: this.audit.list(), queue: this.queue.snapshot() };
   }
 
   async submit({ agent, action, params = {} }) {
@@ -30,26 +38,26 @@ export class AgentGate {
 
     if (this.policy(action, params) === 'review') {
       const item = this.queue.submit({ agent, action, params });
-      this.pending.set(item.id, { agent, action, params });
       this.audit.append('review.queued', { reviewId: item.id, agent, action });
+      this.persist();
       return { status: 'pending_review', reviewId: item.id };
     }
+    this.persist();
     return this.#execute({ agent, action, params });
   }
 
   async decide(reviewId, decision, by) {
-    if (!['approved', 'rejected'].includes(decision)) {
+    if (!DECISIONS.includes(decision)) {
       throw Object.assign(new Error('decisión inválida'), { status: 400 });
     }
     if (typeof by !== 'string' || by.trim() === '') {
       throw Object.assign(new Error('falta el revisor (by)'), { status: 400 });
     }
-    const item = this.queue.decide(reviewId, decision, by);
-    this.audit.append(`review.${decision}`, { reviewId, by });
-    const request = this.pending.get(reviewId);
-    this.pending.delete(reviewId);
+    const item = this.queue.decide(reviewId, decision, by.trim());
+    this.audit.append(`review.${decision}`, { reviewId, by: item.decidedBy });
+    this.persist();
     if (decision === 'rejected') return { status: 'rejected' };
-    return this.#execute(request ?? item.action);
+    return this.#execute(item.action);
   }
 
   async #execute({ agent, action, params }) {
@@ -61,6 +69,8 @@ export class AgentGate {
     } catch (err) {
       this.audit.append('action.failed', { agent, action, message: err.message });
       return { status: 'failed', error: err.message };
+    } finally {
+      this.persist();
     }
   }
 }

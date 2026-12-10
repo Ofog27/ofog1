@@ -7,7 +7,8 @@
   "main": "src/main.js",
   "scripts": {
     "start": "node src/main.js",
-    "test": "node --test"
+    "test": "node --test",
+    "evals": "node scripts/evals.js"
   },
   "engines": {
     "node": ">=20"

@@ -3,6 +3,12 @@ export class ReviewQueue {
   #items = new Map();
   #seq = 0;
 
+  constructor({ items = [], seq = 0 } = {}) {
+    for (const item of items) this.#items.set(item.id, structuredClone(item));
+    const maxId = Math.max(0, ...items.map((item) => Number(item.id.replace('rv_', '')) || 0));
+    this.#seq = Math.max(seq, maxId);
+  }
+
   submit(action) {
     const id = `rv_${++this.#seq}`;
     const item = { id, action, status: 'pending', decidedBy: null, decidedAt: null };
@@ -27,5 +33,9 @@ export class ReviewQueue {
 
   list() {
     return [...this.#items.values()].map((item) => structuredClone(item));
+  }
+
+  snapshot() {
+    return { items: this.list(), seq: this.#seq };
   }
 }

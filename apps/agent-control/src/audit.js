@@ -5,7 +5,11 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 /** Registro append-only con cadena de hashes: cualquier edición posterior rompe verify(). */
 export class AuditLog {
-  #entries = [];
+  #entries;
+
+  constructor(entries = []) {
+    this.#entries = structuredClone(entries);
+  }
 
   append(type, data = {}) {
     const prev = this.#entries.at(-1)?.hash ?? GENESIS;

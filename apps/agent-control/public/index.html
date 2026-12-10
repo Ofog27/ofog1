@@ -12,6 +12,9 @@
   td, th { text-align: left; padding: .35rem; border-bottom: 1px solid #eef0f3; vertical-align: top; }
   code { font-size: .8rem; word-break: break-all; }
   button { margin-right: .4rem; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .review { padding: .4rem 0; border-bottom: 1px solid #eef0f3; }
+  .note { color: #5b6573; font-size: .8rem; }
   .ok { color: #137333; } .bad { color: #b3261e; }
   input, select { margin: .2rem .4rem .2rem 0; padding: .3rem; }
 </style>
@@ -22,7 +25,7 @@
 <section>
   <h2>Enviar acción</h2>
   <form id="form">
-    <input id="agent" placeholder="agente" value="asistente" required>
+    <input id="agent" placeholder="agente" value="asistente" required maxlength="64">
     <select id="action">
       <option value="echo">echo</option>
       <option value="send_email">send_email (requiere revisión)</option>
@@ -41,84 +44,10 @@
 
 <section>
   <h2>Auditoría <span id="integrity"></span></h2>
+  <p class="note" id="audit-note"></p>
   <div id="audit"></div>
 </section>
 
-<script>
-const $ = (id) => document.getElementById(id);
-const el = (tag, text) => { const n = document.createElement(tag); n.textContent = text ?? ''; return n; };
-
-async function api(path, options) {
-  const res = await fetch(path, options);
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || res.statusText);
-  return body;
-}
-
-async function decide(id, decision) {
-  const by = prompt('Nombre del revisor:');
-  if (!by) return;
-  await api(`/api/reviews/${id}/decision`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ decision, by }),
-  });
-  refresh();
-}
-
-async function refreshReviews() {
-  const { reviews } = await api('/api/reviews');
-  const box = $('reviews');
-  box.replaceChildren();
-  const pending = reviews.filter((r) => r.status === 'pending');
-  if (!pending.length) box.append(el('p', 'Sin pendientes.'));
-  for (const r of pending) {
-    const row = el('div');
-    row.append(el('code', `${r.id} · ${r.action.agent} → ${r.action.action} ${JSON.stringify(r.action.params)}`));
-    const ok = el('button', 'Aprobar'); ok.onclick = () => decide(r.id, 'approved');
-    const no = el('button', 'Rechazar'); no.onclick = () => decide(r.id, 'rejected');
-    row.append(el('br'), ok, no);
-    box.append(row);
-  }
-}
-
-async function refreshAudit() {
-  const { entries, integrity } = await api('/api/audit');
-  $('integrity').textContent = integrity.ok ? '· cadena íntegra' : `· ROTA en ${integrity.brokenAt}`;
-  $('integrity').className = integrity.ok ? 'ok' : 'bad';
-  const table = el('table');
-  table.append(el('tr'));
-  const head = table.firstChild;
-  ['#', 'Hora', 'Evento', 'Datos'].forEach((h) => head.append(el('th', h)));
-  for (const e of entries.slice().reverse()) {
-    const tr = el('tr');
-    tr.append(el('td', e.seq), el('td', e.ts.slice(11, 19)), el('td', e.type), el('td', JSON.stringify(e.data)));
-    table.append(tr);
-  }
-  $('audit').replaceChildren(table);
-}
-
-function refresh() {
-  refreshReviews().catch((err) => alert(err.message));
-  refreshAudit().catch((err) => alert(err.message));
-}
-
-$('form').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  try {
-    const params = JSON.parse($('params').value || '{}');
-    const result = await api('/api/actions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agent: $('agent').value, action: $('action').value, params }),
-    });
-    $('result').textContent = JSON.stringify(result);
-  } catch (err) {
-    $('result').textContent = err.message;
-  }
-  refresh();
-});
-
-refresh();
-setInterval(refresh, 5000);
-</script>
+<script src="/app.js"></script>
 </body>
 </html>
