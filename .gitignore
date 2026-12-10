@@ -5,3 +5,12 @@
 .claude-flow/data/
 .claude-flow/logs/
 .claude-flow/sessions/
+.claude-flow/cost/
+.claude-flow/policy/
+.claude-flow/protector-mod/
+.claude-flow/mods/session.json
+.claude-flow/harness-active-policy.json
+.claude/proven-config.json
+.claude/.proven-config-version
+.swarm/*.db
+.swarm/*.db.ruvector
