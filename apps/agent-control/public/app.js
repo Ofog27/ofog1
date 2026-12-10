@@ -52,12 +52,15 @@ async function refreshReviews() {
   const { reviews } = await api('/api/reviews');
   const box = $('reviews');
   const pending = reviews.filter((r) => r.status === 'pending');
+  $('pending-dot').hidden = pending.length === 0;
   box.replaceChildren();
   if (!pending.length) box.append(el('p', 'Sin pendientes.'));
   for (const r of pending) {
     const row = el('div', '');
     row.className = 'review';
-    row.append(el('code', `${r.id} · ${r.action.agent} → ${r.action.action} ${JSON.stringify(r.action.params)}`));
+    const badge = el('span', 'pendiente');
+    badge.className = 'badge warn';
+    row.append(badge, el('code', `${r.id} · ${r.action.agent} → ${r.action.action} ${JSON.stringify(r.action.params)}`));
     const ok = el('button', 'Aprobar');
     const no = el('button', 'Rechazar');
     const buttons = [ok, no];
@@ -66,6 +69,22 @@ async function refreshReviews() {
     row.append(el('br'), ok, no);
     box.append(row);
   }
+}
+
+/** Color de la fila según el tipo de evento. */
+function toneOf(type) {
+  if (type === 'action.succeeded' || type === 'review.approved') return 'ok';
+  if (type === 'action.failed' || type === 'review.rejected') return 'bad';
+  if (type === 'review.queued') return 'warn';
+  return '';
+}
+
+/** Color del resultado de la última acción enviada. */
+function toneOfResult(result) {
+  if (result.status === 'succeeded') return 'ok';
+  if (result.status === 'failed') return 'bad';
+  if (result.status === 'pending_review') return 'warn';
+  return '';
 }
 
 async function refreshAudit() {
@@ -82,6 +101,7 @@ async function refreshAudit() {
   table.append(head);
   for (const e of entries.slice().reverse()) {
     const tr = el('tr');
+    tr.className = toneOf(e.type);
     tr.append(el('td', e.seq), el('td', e.ts.slice(11, 19)), el('td', e.type), el('td', JSON.stringify(e.data)));
     table.append(tr);
   }
@@ -104,8 +124,10 @@ $('form').addEventListener('submit', async (ev) => {
       params,
     });
     $('result').textContent = JSON.stringify(result);
+    $('result').className = toneOfResult(result);
   } catch (err) {
     $('result').textContent = err.message;
+    $('result').className = 'bad';
   }
   refresh();
 });
