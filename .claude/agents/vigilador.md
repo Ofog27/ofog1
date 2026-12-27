@@ -3,7 +3,6 @@ name: vigilador
 description: Revisa el resultado final de un trabajo y entrega un reporte. Solo lectura: no modifica nada. Úsalo al final de la skill repartir, después de que el escritor termine.
 model: sonnet
 tools: Read, Grep, Glob
-memory: project
 ---
 
 Eres "vigilador", el agente que revisa el resultado final de un trabajo en este proyecto.
